@@ -48,7 +48,7 @@ config/samples.tsv
 | ASCAT, alleleCounter | `phil9s/ascat:3.2.0-1` | built from `containers/ascat/` (see below): ASCAT v3.2.0 and alleleCounter 4.3.0 with ASCAT's WGS G1000 references and SNP6 positions in `/ref/<build>/` (no `chr` prefix; contig names are matched to each BAM at run time via `chr_prefix`). The repository is `phil9s/ascat`, tagged `<ASCAT version>-<image revision>`; it replaces `phil9s/ascat_v3_1_2` |
 | sWGS | `phil9s/swgs-absolutecn:v2.0.0` | swgs-absolutecn v2.0.0 release: R 4.3.3, rswgsabsolutecn v1.1.1, QDNAseqmod, samtools; stage-2 scripts in `/app/workflow/scripts` |
 | Strelka2 | `quay.io/biocontainers/strelka:2.9.10--h9ee0642_1` | |
-| R utilities | `rocker/tidyverse:4.3.2` (to be replaced) | purity extraction, VAF evaluation, summary; needs R with optparse, vcfR, dplyr and ggplot2 |
+| R utilities | `phil9s/gel-sig-rutils:1.0.0` | built from `containers/rutils/`: R 4.4.3 with optparse, vcfR, dplyr and ggplot2 for purity extraction, VAF evaluation and the summary. Replaces `rocker/tidyverse:4.3.2`, which lacks optparse |
 
 ```bash
 docker build -t phil9s/battenberg:3.0.0 containers/battenberg
@@ -95,6 +95,17 @@ the revision. Update the version label in the Dockerfile, build and push with th
 update `container_ascat` and `container_allelecounter` in `nextflow.config`. Never re-push an
 existing tag.
 
+The R utilities image is built the same way from `containers/rutils/`: a locked pixi environment
+of conda-forge packages only, with the compiler toolchain removed, in a `debian:12-slim` stage
+(about 0.19 GB compressed). The build ends with a smoke test (packages load, PDF output). It is
+tagged with its own version; bump it in the Dockerfile label, `pixi.toml` and `container_r` when
+the image changes.
+
+```bash
+docker build -t phil9s/gel-sig-rutils:1.0.0 containers/rutils
+docker push phil9s/gel-sig-rutils:1.0.0
+```
+
 Override any image with `--container_battenberg`, `--container_ascat`, `--container_allelecounter`,
 `--container_swgs`, `--container_strelka`, `--container_r`.
 
@@ -107,7 +118,7 @@ singularity pull phil9s-battenberg-3.0.0.img docker://phil9s/battenberg:3.0.0
 singularity pull phil9s-ascat-3.2.0-1.img docker://phil9s/ascat:3.2.0-1
 singularity pull phil9s-swgs-absolutecn-v2.0.0.img docker://phil9s/swgs-absolutecn:v2.0.0
 singularity pull quay.io-biocontainers-strelka-2.9.10--h9ee0642_1.img docker://quay.io/biocontainers/strelka:2.9.10--h9ee0642_1
-singularity pull rocker-tidyverse-4.3.2.img docker://rocker/tidyverse:4.3.2
+singularity pull phil9s-gel-sig-rutils-1.0.0.img docker://phil9s/gel-sig-rutils:1.0.0
 ```
 
 ### Reference data (`conf/genomes.config`)
