@@ -248,8 +248,12 @@ in `-params-file`. In a custom `-c` config, set `process.resourceLimits` directl
 | `--call_snvs` | `true` | run Strelka2 for samples without `snv_vcf` |
 | `--ignore_failed_samples` | `true` | a sample whose task still fails after retries is dropped (reported in the trace) instead of stopping the cohort; cohort-level steps always stop the run |
 | `--battenberg_*` | as `battenberg_wgs.R` v3.0.0 | e.g. `--battenberg_segmentation_gamma 20`, `--battenberg_max_rho 1.02`, `--battenberg_use_beagle true` |
-| `--vaf_min_depth` / `--vaf_min_alt_reads` | `20` / `3` | SNV filters |
+| `--vaf_min_depth` / `--vaf_min_alt_reads` / `--vaf_min_vaf` | `20` / `5` / `0.05` | tumour SNV filters |
+| `--vaf_max_normal_alt_reads` | `1` | drop SNVs with more alt reads than this in the matched normal |
+| `--vaf_states` | `2+2,2+1,2+0,1+1,1+0` | clonal states assessed (`nMaj+nMin` or `nMaj:nMin`) |
+| `--vaf_min_state_fraction` | `0.05` | minimum fraction of post-filter SNVs for a state to be assessed |
 | `--vaf_ccf_tolerance` / `--vaf_max_exceed_fraction` | `0.1` / `0.05` | PASS thresholds |
+| `--vaf_artefact_removed_fraction` / `--vaf_artefact_c_to_t` | `0.5` / `0.6` | artefact note thresholds (do not change `qc_flag`) |
 | `--swgs_bin` | `30` | swgs-absolutecn `bins`: one bin size (kb) per run, from 1, 5, 15, 30, 50, 100, 500, 1000 |
 | `--swgs_project` | `gel_cn` | swgs-absolutecn `project_name`, prefix of the sWGS outputs |
 | `--swgs_use_seed` / `--swgs_seed` | `true` / `9999` | `use_seed` / `seed_val` for CBS segmentation |
@@ -302,13 +306,21 @@ warning.
 ### VAF evaluation of clonal segments
 
 For a clonal SNV on `m` copies in a segment with total copy number `N = nMaj + nMin`, the
-expected VAF is `m·p / (p·N + 2(1−p))`, for `m = 1 … nMaj`. Using PASS SNVs (depth ≥ 20, ≥ 3 alt
-reads, autosomes) on clonal Battenberg segments (`frac1_A = 1`), the evaluation reports:
+expected VAF is `m·p / (p·N + 2(1−p))`, for `m = 1 … nMaj`. Using PASS SNVs on autosomes
+with depth ≥ 20, ≥ 5 alt reads, VAF ≥ 0.05 and at most 1 alt read in the matched normal,
+on clonal Battenberg segments (`frac1_A = 1`), the evaluation assesses the clonal states 2+2, 2+1,
+2+0, 1+1 and 1+0 (`--vaf_states`). A state is assessed only if its segments hold at least 5% of
+all post-filter SNVs (`--vaf_min_state_fraction`). Only these SNVs are used below, and the
+evaluation reports:
 
 - **Per CN state** (`.states.tsv`): expected and observed VAF peaks (KDE), the rightmost
   observed peak, its nearest multiplicity, and the purity implied by that peak,
-  `p = 2·VAF / (m − VAF·(N − 2))`.
+  `p = 2·VAF / (m − VAF·(N − 2))`. Peaks are searched above half the `m = 1` expected VAF, and
+  CCF peaks above 0.5, so subclonal and low-VAF artefact calls cannot be taken for the clonal peak.
 - **Per sample** (`.metrics.tsv`):
+  - `n_removed_depth`, `n_removed_low_vaf`, `n_removed_normal_alt`, `frac_snvs_removed`,
+    `median_alt_reads` and `frac_c_to_t` describe the SNV input. Very many low-VAF calls or a high C>T fraction point to
+    artefacts (e.g. FFPE) in the somatic calls. The task log also lists the VCF's FILTER values.
   - `ccf_clonal_peak` is the clonal CCF cluster and should be ≈ 1.
   - `frac_exceed_max` is the fraction of SNVs significantly above `VAF(nMaj)`; this happens when purity or copy number is too low.
   - `snv_implied_purity` and `purity_delta` give the SNV-based purity, independent of the Battenberg value.
@@ -316,7 +328,10 @@ reads, autosomes) on clonal Battenberg segments (`frac1_A = 1`), the evaluation 
 - **`qc_flag`**:
   - `PASS`: `|ccf_clonal_peak − 1| ≤ 0.1` and `frac_exceed_max ≤ 5%`.
   - `REVIEW`: otherwise, with the reason given in `qc_reason`.
-  - `INSUFFICIENT_SNVS`: fewer than 100 SNVs on clonal segments.
+  - `INSUFFICIENT_SNVS`: fewer than 100 SNVs in the assessed states.
+  - Whatever the flag, `qc_reason` gets a `note:` when more than 50% of PASS SNVs are removed by
+    the read support filters or the C>T fraction is above 0.6. A UV signature (e.g. melanoma)
+    also gives a high C>T fraction.
 - **Plots** (`.pdf`):
   1. VAF histograms per CN state, with the expected peaks marked.
   2. Pooled CCF.

@@ -24,13 +24,18 @@ process VAF_EVALUATION {
         --vcf '${vcf}' \\
         --min_depth ${params.vaf_min_depth} \\
         --min_alt_reads ${params.vaf_min_alt_reads} \\
+        --min_vaf ${params.vaf_min_vaf} \\
+        --max_normal_alt_reads ${params.vaf_max_normal_alt_reads} \\
         --pass_only ${params.vaf_pass_only} \\
         --autosomes_only ${params.vaf_autosomes_only} \\
-        --max_total_cn ${params.vaf_max_total_cn} \\
+        --states '${params.vaf_states}' \\
+        --min_state_fraction ${params.vaf_min_state_fraction} \\
         --min_snvs ${params.vaf_min_snvs} \\
         --min_snvs_per_state ${params.vaf_min_snvs_per_state} \\
         --ccf_tolerance ${params.vaf_ccf_tolerance} \\
         --max_exceed_fraction ${params.vaf_max_exceed_fraction} \\
+        --artefact_removed_fraction ${params.vaf_artefact_removed_fraction} \\
+        --artefact_c_to_t ${params.vaf_artefact_c_to_t} \\
         --out_prefix '${meta.id}.vaf_eval'
     """
 
