@@ -37,9 +37,9 @@ summary$solution <- NULL
 
 vaf <- read_table("vaf_evaluation_metrics.tsv")
 if (!is.null(vaf)) {
-  summary <- merge_in(summary, pick(vaf, c("qc_flag", "qc_reason", "n_snvs_clonal_segments", "ccf_clonal_peak",
+  summary <- merge_in(summary, pick(vaf, c("qc_flag", "qc_reason", "n_snvs_clonal_segments", "n_snvs_assessed", "states_assessed", "ccf_clonal_peak",
                                            "frac_ccf_near_1", "frac_exceed_max", "snv_implied_purity",
-                                           "purity_delta", "frac_multiplicity_gt1"), "vaf_"))
+                                           "purity_delta", "frac_multiplicity_gt1", "median_alt_reads", "frac_snvs_removed", "frac_c_to_t"), "vaf_"))
 }
 
 ascat <- read_table("ascat_snp6_metrics.tsv")
