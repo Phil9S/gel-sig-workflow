@@ -57,6 +57,7 @@ workflow ASCAT_SNP6 {
 
     emit:
     segments      = ASCAT_SNP6_RUN.out.segments
+    segments_raw  = ASCAT_SNP6_RUN.out.segments_raw
     metrics       = ASCAT_SNP6_RUN.out.metrics
     metrics_table = ch_metrics_table
 }
