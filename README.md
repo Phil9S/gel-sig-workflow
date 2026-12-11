@@ -7,6 +7,8 @@
 3. Evaluation of the Battenberg profiles using somatic SNV VAF distributions on clonal segments (supplied VCFs, or Strelka2 calls).
 4. Downsampled shallow WGS absolute copy number at the Battenberg purity/ploidy, using stage 2 of [swgs-absolutecn v2.0.0](https://github.com/Phil9S/swgs-absolutecn/releases/tag/v2.0.0) (precomputed ploidy/purity, run from the `phil9s/swgs-absolutecn:v2.0.0` container).
 5. ASCAT at Affymetrix SNP6.0 loci (alleleCounter) at the Battenberg purity/ploidy.
+6. Unrounded allele-specific and total copy number segment tables for Battenberg and ASCAT (swgs-absolutecn already writes one).
+7. CIN signature activities ([CINSignatureQuantification](https://github.com/markowetzlab/CINSignatureQuantification), Drews and Macintyre methods) from the unrounded segment table of each method.
 
 Before the first run, set the reference paths in `conf/genomes.config` and build the Battenberg image (`containers/battenberg/`).
 
@@ -31,6 +33,12 @@ config/samples.tsv
               → expected vs observed VAF / CCF → PASS | REVIEW | INSUFFICIENT_SNVS
       │
       ▼
+ CN_SEGMENTS_UNROUNDED  Battenberg / ASCAT unrounded nMajor, nMinor and total (segVal)
+      │
+      ▼
+ CIN_SIGNATURES  Battenberg, ASCAT and sWGS segment tables → Drews and Macintyre activities
+      │
+      ▼
  CN_SUMMARY   one row per sample: summary/cn_pipeline_summary.tsv
 ```
 
@@ -48,7 +56,8 @@ config/samples.tsv
 | ASCAT, alleleCounter | `phil9s/ascat:3.2.0-1` | built from `containers/ascat/` (see below): ASCAT v3.2.0 and alleleCounter 4.3.0 with ASCAT's WGS G1000 references and SNP6 positions in `/ref/<build>/` (no `chr` prefix; contig names are matched to each BAM at run time via `chr_prefix`). The repository is `phil9s/ascat`, tagged `<ASCAT version>-<image revision>`; it replaces `phil9s/ascat_v3_1_2` |
 | sWGS | `phil9s/swgs-absolutecn:v2.0.0` | swgs-absolutecn v2.0.0 release: R 4.3.3, rswgsabsolutecn v1.1.1, QDNAseqmod, samtools; stage-2 scripts in `/app/workflow/scripts` |
 | Strelka2 | `quay.io/biocontainers/strelka:2.9.10--h9ee0642_1` | |
-| R utilities | `phil9s/gel-sig-rutils:1.0.0` | built from `containers/rutils/`: R 4.4.3 with optparse, vcfR, dplyr and ggplot2 for purity extraction, VAF evaluation and the summary. Replaces `rocker/tidyverse:4.3.2`, which lacks optparse |
+| R utilities | `phil9s/gel-sig-rutils:1.0.0` | built from `containers/rutils/`: R 4.4.3 with optparse, vcfR, dplyr and ggplot2 for purity extraction, VAF evaluation, unrounded segment tables and the summary.|
+| CIN signatures | `phil9s/cinsignaturequantification:latest` | the swgs-absolutecn `cinsigimage`: R with optparse and CINSignatureQuantification. The package is under the [GAP Available Source License v1.0](https://github.com/markowetzlab/CINSignatureQuantification/blob/main/LICENSE) (non-commercial academic use only); users are responsible for complying with it. `--skip_cin_signatures` turns the step off |
 
 ```bash
 docker build -t phil9s/battenberg:3.0.0 containers/battenberg
@@ -107,7 +116,7 @@ docker push phil9s/gel-sig-rutils:1.0.0
 ```
 
 Override any image with `--container_battenberg`, `--container_ascat`, `--container_allelecounter`,
-`--container_swgs`, `--container_strelka`, `--container_r`.
+`--container_swgs`, `--container_strelka`, `--container_r`, `--container_cinsig`.
 
 On systems without internet access (e.g. the GEL Research Environment) pull the images on a
 connected machine and copy them into `--singularity_cache_dir`, using the file names Nextflow
@@ -119,6 +128,7 @@ singularity pull phil9s-ascat-3.2.0-1.img docker://phil9s/ascat:3.2.0-1
 singularity pull phil9s-swgs-absolutecn-v2.0.0.img docker://phil9s/swgs-absolutecn:v2.0.0
 singularity pull quay.io-biocontainers-strelka-2.9.10--h9ee0642_1.img docker://quay.io/biocontainers/strelka:2.9.10--h9ee0642_1
 singularity pull phil9s-gel-sig-rutils-1.0.0.img docker://phil9s/gel-sig-rutils:1.0.0
+singularity pull phil9s-cinsignaturequantification-v1.2.0.img docker://phil9s/cinsignaturequantification:v1.2.0
 ```
 
 ### Reference data (`conf/genomes.config`)
@@ -262,6 +272,8 @@ in `-params-file`. In a custom `-c` config, set `process.resourceLimits` directl
 | `--swgs_publish_bams` | `false` | also publish the downsampled BAMs |
 | `--ascat_penalty` / `--ascat_gamma` | `70` / `1` | ASCAT segmentation penalty / platform gamma |
 | `--ascat_run_unconstrained` | `true` | also report ASCAT's own purity/ploidy |
+| `--skip_cin_signatures` | `false` | skip CIN signature quantification (unrounded segment tables are still written) |
+| `--cin_autosomes_only` | `true` | quantify CIN signatures on autosomes only (sWGS profiles are autosomal) |
 
 ## Outputs (`--outdir`)
 
@@ -269,6 +281,7 @@ in `-params-file`. In a custom `-c` config, set `process.resourceLimits` directl
 battenberg/<cancer>/<sample>/        <tumour>_copynumber.txt (clonal + subclonal, solution A)
                                      <tumour>_copynumber_extended.txt (solutions A-F)
                                      <tumour>_purity_ploidy.txt, <tumour>_rho_and_psi.txt, *.png, log
+                                     <sample>.battenberg.segments_unrounded.tsv
 purity_ploidy/<cancer>/              <sample>.battenberg_purity_ploidy.tsv
 snvs/strelka/<cancer>/<sample>/      Strelka2 somatic SNV/indel VCFs (when called here)
 vaf_evaluation/<cancer>/<sample>/    .metrics.tsv, .states.tsv, .snvs.tsv.gz, .pdf
@@ -282,9 +295,14 @@ sWGS_fitting/<project>_<bin>kb/      swgs-absolutecn v2.0.0 stage 2 layout:
                                        _ds_absCopyNumber_segTable.tsv, plots/<sample>.png
     downsampled_bams/                  <sample>.bam(.bai) with --swgs_publish_bams
 ascat_snp6/reference/ascat_snp6_<build>/  SNP6-restricted loci, alleles, GC, RT
-ascat_snp6/<cancer>/<sample>/        segments, segments_raw, metrics, RData, plots
+ascat_snp6/<cancer>/<sample>/        segments, segments_raw, metrics, RData, plots,
+                                     <sample>.ascat.segments_unrounded.tsv
+cin_signatures/<source>/<cancer>/<sample>/
+                                     <sample>.<source>_{DREWS,MAC}_CIN_signature_acts.tsv and _obj.rds
+                                     (<source>: battenberg, ascat, swgs)
 summary/                             battenberg_purity_ploidy.tsv, vaf_evaluation_metrics.tsv,
-                                     ascat_snp6_metrics.tsv, cn_pipeline_summary.tsv
+                                     ascat_snp6_metrics.tsv, cn_pipeline_summary.tsv,
+                                     cin_signatures_<source>_{DREWS,MAC}.tsv
 pipeline_info/                       execution report, timeline, trace, DAG
 ```
 
@@ -372,6 +390,35 @@ Differences from running swgs-absolutecn directly:
 1. **SNP6 reference (once per build).** The SNP6.0 positions are intersected with ASCAT's 1000 Genomes WGS loci/alleles. GC and replication-timing files are subset to the same loci and keyed `chr_pos`, so `ascat.correctLogR` matches them. A per-chromosome retention summary is written next to the reference.
 2. **alleleCounter, once per unique BAM.** A normal shared by several tumours is counted once. Loci names follow the BAM contig style (`chr_prefix`).
 3. **ASCAT.** `ascat.getBAFsAndLogRs` → `correctLogR` → `aspcf` → `runAscat`, with `rho_manual = purity` and `psi_manual = psi` from Battenberg. ASCAT's unconstrained fit is also run, and its purity/ploidy/goodness of fit are reported for comparison (`--ascat_run_unconstrained`).
+
+### Unrounded segment tables
+
+Each method has a segment table of unrounded copy number in the swgs-absolutecn layout
+(`chromosome, start, end, segVal, sample`), and Battenberg and ASCAT add `nMajor` and
+`nMinor`. `segVal` is the unrounded total copy number (`nMajor + nMinor`). The methods' own tables
+(Battenberg `_copynumber.txt` / `_copynumber_extended.txt`, ASCAT `.segments.txt` /
+`.segments_raw.txt`, swgs-absolutecn `_segTable.tsv`) are still written.
+
+- **Battenberg** (`<sample>.battenberg.segments_unrounded.tsv`, from `_copynumber_extended.txt`
+  and `_purity_ploidy.txt`). Battenberg's own calculation from v3.0.0 `callSubclones` is
+  repeated, with `psi = rho·psit + 2(1−rho)` and the segment BAF folded to ≥ 0.5:
+  `nMinor = (rho − 1 + (1 − BAF)·psi·2^(LogR/gamma)) / rho` (0.01 when negative, as in Battenberg),
+  `segVal = ntot`, and `nMajor = ntot − nMinor`. Battenberg writes no BAF or `ntot` for male chrX,
+  so those rows are `NA`.
+- **ASCAT** (`<sample>.ascat.segments_unrounded.tsv`, from `.segments_raw.txt`, i.e.
+  `ascat.output$segments_raw` of the Battenberg-fixed fit): `nMajor`/`nMinor` are the larger and
+  smaller of `nAraw` and `nBraw`, and `segVal` is their sum.
+- **sWGS**: swgs-absolutecn's per-sample `_ds_absCopyNumber_segTable.tsv` (total copy number only).
+
+### CIN signatures
+
+`bin/compute_cin_signatures.R` is adapted from swgs-absolutecn's `computeSignatures.R`. It runs
+`quantifyCNSignatures()` with the Drews and the Macintyre (`mac`) methods on each sample's unrounded segment
+table from every method, for the sample's genome build. Segments without copy number are dropped,
+negative values are set to 0, and with `--cin_autosomes_only` (default) only chromosomes 1–22 are
+used. Activities are written per sample, with the sample in the first column (swgs-absolutecn
+writes it as row names), plus the signature objects as `.rds`. The cohort tables in `summary/` are
+one per source and method.
 
 ## Testing
 
