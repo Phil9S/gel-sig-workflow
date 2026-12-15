@@ -1,6 +1,33 @@
 // Battenberg clonal and subclonal copy number for a tumour/normal WGS pair.
 // Reference paths in params.genomes are relative to the staged reference bundle.
-// Large intermediates stay in the work directory.
+// Intermediates (up to ~12 GB per sample) stay in the work directory unless
+// --battenberg_cleanup deletes them or --battenberg_scratch runs the task on node-local disk.
+// Shell run after a successful Battenberg: deletes every top-level file or directory that is not
+// a declared output.
+def battenbergCleanup(meta) {
+    if (!params.battenberg_cleanup) return ''
+    def t = meta.tumour_name
+    def keep = [
+        "${t}_copynumber.txt", "${t}_copynumber_extended.txt", "${t}_purity_ploidy.txt", "${t}_rho_and_psi.txt",
+        "${t}_segment_masking_details.txt", "${t}_refit_suggestions.txt", "${t}_copynumber_solution_status.txt",
+        "${t}.BAFsegmented.txt", "${t}.logRsegmented.txt", "${t}_chrX_copynumber.txt",
+        '*.png', "${meta.id}.battenberg.log"
+    ]
+    if (params.battenberg_keep_fit_inputs) {
+        keep += ["${t}_mutantBAF.tab", "${t}_mutantLogR.tab", "${t}_mutantLogR_gcCorrected.tab"]
+    }
+    keep += ['tumour', 'normal', 'battenberg_ref']
+    return """
+    for f in *; do
+        [ -e "\$f" ] || [ -L "\$f" ] || continue
+        case "\$f" in
+            ${keep.join('|')}) ;;
+            *) rm -rf -- "\$f" ;;
+        esac
+    done
+    """
+}
+
 process BATTENBERG {
     tag "${meta.id}"
     label 'process_high'
@@ -20,6 +47,7 @@ process BATTENBERG {
     tuple val(meta), path("${meta.tumour_name}_copynumber_extended.txt"),                         emit: copynumber_extended
     tuple val(meta), path("*.png"),                                                               emit: plots, optional: true
     tuple val(meta), path("${meta.tumour_name}{_segment_masking_details.txt,_refit_suggestions.txt,_copynumber_solution_status.txt,.BAFsegmented.txt,.logRsegmented.txt,_chrX_copynumber.txt}"), emit: aux, optional: true
+    tuple val(meta), path("${meta.tumour_name}_mutant{BAF,LogR,LogR_gcCorrected}.tab"),           emit: fit_inputs, optional: true
     tuple val(meta), path("${meta.id}.battenberg.log"),                                           emit: log
 
     script:
@@ -41,6 +69,7 @@ process BATTENBERG {
      .join(' ')
     // keep the Beagle JVM heap inside the task allocation
     def beagle_mem = [[params.battenberg_beagle_max_mem.toString().toInteger(), task.memory.toGiga() - 4].min(), 1].max()
+    def cleanup = battenbergCleanup(meta)
     """
     # Battenberg/htslib expect <bam>.bai next to each BAM
     [ -e "${tumour_bam}.bai" ] || ln -s "\$(basename "${tumour_bai}")" "${tumour_bam}.bai"
@@ -80,6 +109,7 @@ process BATTENBERG {
         --max_allowed_state ${params.battenberg_max_allowed_state} \\
         --enhanced_grid_search ${params.battenberg_enhanced_grid_search} \\
         2>&1 | tee ${meta.id}.battenberg.log
+    ${cleanup}
     """
 
     stub:
@@ -89,5 +119,10 @@ process BATTENBERG {
     printf 'purity\\tploidy\\tpsi\\n0.7\\t2.1\\t2.05\\n' > ${meta.tumour_name}_purity_ploidy.txt
     printf 'rho\\tpsi\\tploidy\\tdistance\\tis.best\\nASCAT\\t0.7\\t2.05\\t2.1\\tNA\\tNA\\nFRAC_GENOME\\t0.7\\t2.05\\t2.1\\t0.05\\tTRUE\\nREF_SEG\\t0.7\\t2.05\\t2.1\\t0.06\\tFALSE\\n' > ${meta.tumour_name}_rho_and_psi.txt
     touch ${meta.id}.battenberg.log
+    # stand-ins for intermediates, to exercise the cleanup
+    touch ${meta.tumour_name}_mutantBAF.tab ${meta.tumour_name}_mutantLogR_gcCorrected.tab \\
+          ${meta.tumour_name}_alleleFrequencies_chr1.txt impute_info.local.txt
+    mkdir -p tmp_phasing && touch tmp_phasing/chr1.vcf
+    ${battenbergCleanup(meta)}
     """
 }

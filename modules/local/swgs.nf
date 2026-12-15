@@ -15,11 +15,14 @@ process SWGS_DOWNSAMPLE_QDNASEQ {
     output:
     tuple val(meta), path("${params.swgs_project}_${meta.id}_fitted_QC.tsv"),                              emit: qc
     tuple val(meta), path("${params.swgs_project}_${meta.id}_${params.swgs_bin}kb_relSmoothedCN.rds"),    emit: rds
-    tuple val(meta), path("${meta.id}.bam"), path("${meta.id}.bam.bai"),                                   emit: bam
+    // only kept with --swgs_publish_bams; nothing downstream reads it
+    tuple val(meta), path("${meta.id}.bam"), path("${meta.id}.bam.bai"),                                   emit: bam, optional: true
 
     script:
     def scripts = params.swgs_scripts_dir
     def qc = "${params.swgs_project}_${meta.id}_fitted_QC.tsv"
+    // the downsampled BAM (~1 GB; a symlink to the input when kept at full depth
+    def drop_bam = params.swgs_publish_bams ? '' : "rm -f ${meta.id}.bam ${meta.id}.bam.bai"
     """
     [ -e "${bam}.bai" ] || ln -s "\$(basename "${bai}")" "${bam}.bai"
 
@@ -61,12 +64,16 @@ process SWGS_DOWNSAMPLE_QDNASEQ {
         --use_seed ${params.swgs_use_seed ? 'TRUE' : 'FALSE'} \\
         --seed_val ${params.swgs_seed} \\
         --pairedEnd ${params.swgs_paired_end ? 'TRUE' : 'FALSE'}
+
+    ${drop_bam}
     """
 
     stub:
+    def drop_bam = params.swgs_publish_bams ? '' : "rm -f ${meta.id}.bam ${meta.id}.bam.bai"
     """
     printf 'SAMPLE_ID\\tploidy\\tpurity\\tdownsample_depth\\tuse\\n${meta.id}\\t${meta.ploidy}\\t${meta.purity}\\t1\\tTRUE\\n' > ${params.swgs_project}_${meta.id}_fitted_QC.tsv
     touch ${params.swgs_project}_${meta.id}_${params.swgs_bin}kb_relSmoothedCN.rds ${meta.id}.bam ${meta.id}.bam.bai
+    ${drop_bam}
     """
 }
 

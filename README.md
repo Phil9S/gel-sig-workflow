@@ -258,6 +258,9 @@ in `-params-file`. In a custom `-c` config, set `process.resourceLimits` directl
 | `--call_snvs` | `true` | run Strelka2 for samples without `snv_vcf` |
 | `--ignore_failed_samples` | `true` | a sample whose task still fails after retries is dropped (reported in the trace) instead of stopping the cohort; cohort-level steps always stop the run |
 | `--battenberg_*` | as `battenberg_wgs.R` v3.0.0 | e.g. `--battenberg_segmentation_gamma 20`, `--battenberg_max_rho 1.02`, `--battenberg_use_beagle true` |
+| `--battenberg_cleanup` | `false` (`true` in `-profile gel`) | delete Battenberg's intermediates (allele counts, phasing files; up to ~12 GB per sample) from the work directory once the task succeeds, keeping only the declared outputs. `-resume` still works |
+| `--battenberg_keep_fit_inputs` | `true` (`false` in `-profile gel`) | keep and publish `<tumour>_mutantBAF.tab` and `<tumour>_mutantLogR_gcCorrected.tab`, which (with `.BAFsegmented.txt`) are needed to refit a sample with a chosen purity/ploidy without rerunning Battenberg |
+| `--battenberg_scratch` | `false` | run Battenberg in node-local scratch (`true` uses `$TMPDIR`, or give a path); only the declared outputs are copied back. Needs ~30 GB free local disk per running task, and keeps Battenberg's I/O off the shared filesystem |
 | `--vaf_min_depth` / `--vaf_min_alt_reads` / `--vaf_min_vaf` | `20` / `5` / `0.05` | tumour SNV filters |
 | `--vaf_max_normal_alt_reads` | `1` | drop SNVs with more alt reads than this in the matched normal |
 | `--vaf_states` | `2+2,2+1,2+0,1+1,1+0` | clonal states assessed (`nMaj+nMin` or `nMaj:nMin`) |
@@ -269,7 +272,8 @@ in `-params-file`. In a custom `-c` config, set `process.resourceLimits` directl
 | `--swgs_use_seed` / `--swgs_seed` | `true` / `9999` | `use_seed` / `seed_val` for CBS segmentation |
 | `--swgs_paired_end` | `true` | `pairedEnd`: set `false` for single-end reads |
 | `--swgs_auto_smooth` / `--swgs_smooth_threshold` | `false` / `300` | `autoSmooth` / `smoothThreshold`: re-segment profiles with more segments than the threshold |
-| `--swgs_publish_bams` | `false` | also publish the downsampled BAMs |
+| `--swgs_publish_bams` | `false` | also publish the downsampled BAMs. When `false` they are deleted at the end of the task (about 1 GB each), since nothing downstream uses them |
+| `--swgs_combine_rds` | `true` (`false` in `-profile gel`) | write the cohort `_ds_absCopyNumber.rds` with `combineResults.R`. It holds every sample's QDNAseq object in memory (about 100 MB per sample), so turn it off for large cohorts; the cohort fits and segment tables are then built by concatenating the per-sample files |
 | `--ascat_penalty` / `--ascat_gamma` | `70` / `1` | ASCAT segmentation penalty / platform gamma |
 | `--ascat_run_unconstrained` | `true` | also report ASCAT's own purity/ploidy |
 | `--skip_cin_signatures` | `false` | skip CIN signature quantification (unrounded segment tables are still written) |
@@ -282,13 +286,15 @@ battenberg/<cancer>/<sample>/        <tumour>_copynumber.txt (clonal + subclonal
                                      <tumour>_copynumber_extended.txt (solutions A-F)
                                      <tumour>_purity_ploidy.txt, <tumour>_rho_and_psi.txt, *.png, log
                                      <sample>.battenberg.segments_unrounded.tsv
+                                     <tumour>_mutantBAF.tab, _mutantLogR_gcCorrected.tab
+                                       (with --battenberg_keep_fit_inputs)
 purity_ploidy/<cancer>/              <sample>.battenberg_purity_ploidy.tsv
 snvs/strelka/<cancer>/<sample>/      Strelka2 somatic SNV/indel VCFs (when called here)
 vaf_evaluation/<cancer>/<sample>/    .metrics.tsv, .states.tsv, .snvs.tsv.gz, .pdf
 sWGS_fitting/<project>_<bin>kb/      swgs-absolutecn v2.0.0 stage 2 layout:
   absolute_PRE_down_sampling/          <project>_<bin>kb_combined_QC_predownsample.tsv (precomputed fits)
-  absolute_POST_down_sampling/         <project>_<bin>kb_ds_abs_fits.tsv, _ds_absCopyNumber.rds,
-                                       _ds_absCopyNumber_segTable.tsv (cohort)
+  absolute_POST_down_sampling/         <project>_<bin>kb_ds_abs_fits.tsv, _ds_absCopyNumber.rds
+                                       (with --swgs_combine_rds), _ds_absCopyNumber_segTable.tsv (cohort)
     <sample>/                          <project>_<sample>_fitted_QC.tsv
     <sample>/relative_cn_rds/          <project>_<sample>_<bin>kb_relSmoothedCN.rds
     <sample>/abs_cn_rds/               <project>_<sample>_<bin>kb_ds_abs_fits.tsv, _ds_absCopyNumber.rds,
@@ -378,7 +384,7 @@ is in rswgsabsolutecn v1.1.1.
 2. **Downsampling.** The BAM is downsampled with `samtools view --subsample <downsample_depth / primary mapped reads> --subsample-seed 99`. Ratios above 0.96 keep the full BAM.
 3. **Relative copy number.** QDNAseqmod binning (`pairedEnds`), filtering, GC/mappability correction, outlier smoothing, seeded CBS segmentation, then `rswgsabsolutecn::smoothSample` (the per-sample `smooth` flag, or `autoSmooth`).
 4. **Absolute copy number.** `rswgsabsolutecn::gridStats` at the fixed ploidy/purity. Fit metrics are reported: segments, clonality, RMSE and segment variance (`.post` columns), plus TP53 copy number and expected allele fraction.
-5. **Cohort outputs.** `combineResults.R` writes the cohort `.rds`, segment table and fit table.
+5. **Cohort outputs.** `combineResults.R` writes the cohort `.rds`, segment table and fit table. With `--swgs_combine_rds false` there is no cohort `.rds`, and the two tables are the per-sample files concatenated (what `combineResults.R` does for them).
 
 Differences from running swgs-absolutecn directly:
 - Downsampling and QDNAseq run in one task. A sample kept at full depth is a symlink to the input BAM, which is only guaranteed to be mounted in that task.
@@ -413,12 +419,7 @@ Each method has a segment table of unrounded copy number in the swgs-absolutecn 
 ### CIN signatures
 
 `bin/compute_cin_signatures.R` is adapted from swgs-absolutecn's `computeSignatures.R`. It runs
-`quantifyCNSignatures()` with the Drews and the Macintyre (`mac`) methods on each sample's unrounded segment
-table from every method, for the sample's genome build. Segments without copy number are dropped,
-negative values are set to 0, and with `--cin_autosomes_only` (default) only chromosomes 1–22 are
-used. Activities are written per sample, with the sample in the first column (swgs-absolutecn
-writes it as row names), plus the signature objects as `.rds`. The cohort tables in `summary/` are
-one per source and method.
+`quantifyCNSignatures()` with the Drews and the Macintyre methods on each sample's unrounded segment table from every method, for the sample's genome build. Segments without copy number are dropped, negative values are set to 0, and with `--cin_autosomes_only` (default) only chromosomes 1–22 are used. Activities are written per sample, with the sample in the first column (swgs-absolutecn writes it as row names), plus the signature objects as `.rds`. The cohort tables in `summary/` are one per source and method.
 
 ## Testing
 

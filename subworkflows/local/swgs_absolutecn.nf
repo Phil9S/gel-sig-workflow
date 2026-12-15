@@ -14,11 +14,28 @@ workflow SWGS_ABSOLUTECN {
 
     SWGS_REL_TO_ABS(SWGS_DOWNSAMPLE_QDNASEQ.out.rds.join(SWGS_DOWNSAMPLE_QDNASEQ.out.qc))
 
-    SWGS_COMBINE(
-        SWGS_REL_TO_ABS.out.results.map { _meta, fits, _rds, _seg -> fits }.collect(),
-        SWGS_REL_TO_ABS.out.results.map { _meta, _fits, rds, _seg -> rds }.collect(),
-        SWGS_REL_TO_ABS.out.results.map { _meta, _fits, _rds, seg -> seg }.collect()
-    )
+    // Cohort outputs as written by combineResults.R. Merging every sample's .rds into one object
+    // needs about 100 MB of memory per sample, so for large cohorts (--swgs_combine_rds false)
+    // only the fits and segment tables are built, by concatenating the per-sample files
+    def prefix = "${params.swgs_project}_${params.swgs_bin}kb"
+    def ch_fits_table
+    if (params.swgs_combine_rds) {
+        SWGS_COMBINE(
+            SWGS_REL_TO_ABS.out.results.map { _meta, fits, _rds, _seg -> fits }.collect(),
+            SWGS_REL_TO_ABS.out.results.map { _meta, _fits, rds, _seg -> rds }.collect(),
+            SWGS_REL_TO_ABS.out.results.map { _meta, _fits, _rds, seg -> seg }.collect()
+        )
+        ch_fits_table = SWGS_COMBINE.out.fits
+    } else {
+        ch_fits_table = SWGS_REL_TO_ABS.out.results
+            .map { _meta, fits, _rds, _seg -> fits }
+            .collectFile(name: "${prefix}_ds_abs_fits.tsv", keepHeader: true, skip: 1, sort: { f -> f.name },
+                         storeDir: "${fitting_dir}/absolute_POST_down_sampling")
+        SWGS_REL_TO_ABS.out.results
+            .map { _meta, _fits, _rds, seg -> seg }
+            .collectFile(name: "${prefix}_ds_absCopyNumber_segTable.tsv", keepHeader: true, skip: 1, sort: { f -> f.name },
+                         storeDir: "${fitting_dir}/absolute_POST_down_sampling")
+    }
 
     // cohort QC table written by processPrecomputed.R in swgs-absolutecn
     SWGS_DOWNSAMPLE_QDNASEQ.out.qc
@@ -29,6 +46,5 @@ workflow SWGS_ABSOLUTECN {
 
     emit:
     abs_cn       = SWGS_REL_TO_ABS.out.results
-    combined_rds = SWGS_COMBINE.out.rds
-    fits_table   = SWGS_COMBINE.out.fits
+    fits_table   = ch_fits_table
 }
