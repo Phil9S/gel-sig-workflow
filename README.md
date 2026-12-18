@@ -52,12 +52,12 @@ config/samples.tsv
 
 | Step | Default image | Notes |
 |---|---|---|
-| Battenberg | `phil9s/battenberg:3.0.0` | **build and push first** from `containers/battenberg/`: pixi environment (R 4.4.3, alleleCounter 4.3.0, IMPUTE2 2.3.2, OpenJDK 11) plus Battenberg v3.0.0, ASCAT v3.2.0 and copynumber from GitHub |
-| ASCAT, alleleCounter | `phil9s/ascat:3.2.0-1` | built from `containers/ascat/` (see below): ASCAT v3.2.0 and alleleCounter 4.3.0 with ASCAT's WGS G1000 references and SNP6 positions in `/ref/<build>/` (no `chr` prefix; contig names are matched to each BAM at run time via `chr_prefix`). The repository is `phil9s/ascat`, tagged `<ASCAT version>-<image revision>`; it replaces `phil9s/ascat_v3_1_2` |
-| sWGS | `phil9s/swgs-absolutecn:v2.0.0` | swgs-absolutecn v2.0.0 release: R 4.3.3, rswgsabsolutecn v1.1.1, QDNAseqmod, samtools; stage-2 scripts in `/app/workflow/scripts` |
+| Battenberg | `docker.io/phil9s/battenberg:3.0.0` | **build and push first** from `containers/battenberg/`: pixi environment (R 4.4.3, alleleCounter 4.3.0, IMPUTE2 2.3.2, OpenJDK 11) plus Battenberg v3.0.0, ASCAT v3.2.0 and copynumber from GitHub |
+| ASCAT, alleleCounter | `docker.io/phil9s/ascat:3.2.0-1` | built from `containers/ascat/` (see below): ASCAT v3.2.0 and alleleCounter 4.3.0 with ASCAT's WGS G1000 references and SNP6 positions in `/ref/<build>/` (no `chr` prefix; contig names are matched to each BAM at run time via `chr_prefix`). The repository is `phil9s/ascat`, tagged `<ASCAT version>-<image revision>`; it replaces `phil9s/ascat_v3_1_2` |
+| sWGS | `docker.io/phil9s/swgs-absolutecn:v2.0.1` | swgs-absolutecn v2.0.0 release: R 4.3.3, rswgsabsolutecn v1.1.1, QDNAseqmod, samtools; stage-2 scripts in `/app/workflow/scripts` |
 | Strelka2 | `quay.io/biocontainers/strelka:2.9.10--h9ee0642_1` | |
-| R utilities | `phil9s/gel-sig-rutils:1.0.0` | built from `containers/rutils/`: R 4.4.3 with optparse, vcfR, dplyr and ggplot2 for purity extraction, VAF evaluation, unrounded segment tables and the summary.|
-| CIN signatures | `phil9s/cinsignaturequantification:latest` | the swgs-absolutecn `cinsigimage`: R with optparse and CINSignatureQuantification. The package is under the [GAP Available Source License v1.0](https://github.com/markowetzlab/CINSignatureQuantification/blob/main/LICENSE) (non-commercial academic use only); users are responsible for complying with it. `--skip_cin_signatures` turns the step off |
+| R utilities | `docker.io/phil9s/gel-sig-rutils:1.0.0` | built from `containers/rutils/`: R 4.4.3 with optparse, vcfR, dplyr and ggplot2 for purity extraction, VAF evaluation, unrounded segment tables and the summary.|
+| CIN signatures | `docker.io/phil9s/cinsignaturequantification:v1.2.0` | the swgs-absolutecn `cinsigimage`: R with optparse and CINSignatureQuantification. The package is under the [GAP Available Source License v1.0](https://github.com/markowetzlab/CINSignatureQuantification/blob/main/LICENSE) (non-commercial academic use only); users are responsible for complying with it. `--skip_cin_signatures` turns the step off |
 
 ```bash
 docker build -t phil9s/battenberg:3.0.0 containers/battenberg
@@ -115,20 +115,22 @@ docker build -t phil9s/gel-sig-rutils:1.0.0 containers/rutils
 docker push phil9s/gel-sig-rutils:1.0.0
 ```
 
-Override any image with `--container_battenberg`, `--container_ascat`, `--container_allelecounter`,
-`--container_swgs`, `--container_strelka`, `--container_r`, `--container_cinsig`.
+The images are set as full URIs (registry included) in `nextflow.config`. Override any of them,
+e.g. to use an internal mirror, with `--container_battenberg`, `--container_ascat`,
+`--container_allelecounter`, `--container_swgs`, `--container_strelka`, `--container_r`,
+`--container_cinsig`.
 
 On systems without internet access (e.g. the GEL Research Environment) pull the images on a
 connected machine and copy them into `--singularity_cache_dir`, using the file names Nextflow
-expects (`<registry>-<image>-<tag>.img`, e.g. `phil9s-battenberg-3.0.0.img`):
+expects (the full URI with `/` and `:` replaced by `-`, plus `.img`):
 
 ```bash
-singularity pull phil9s-battenberg-3.0.0.img docker://phil9s/battenberg:3.0.0
-singularity pull phil9s-ascat-3.2.0-1.img docker://phil9s/ascat:3.2.0-1
-singularity pull phil9s-swgs-absolutecn-v2.0.0.img docker://phil9s/swgs-absolutecn:v2.0.0
+singularity pull docker.io-phil9s-battenberg-3.0.0.img docker://docker.io/phil9s/battenberg:3.0.0
+singularity pull docker.io-phil9s-ascat-3.2.0-1.img docker://docker.io/phil9s/ascat:3.2.0-1
+singularity pull docker.io-phil9s-swgs-absolutecn-v2.0.1.img docker://docker.io/phil9s/swgs-absolutecn:v2.0.1
 singularity pull quay.io-biocontainers-strelka-2.9.10--h9ee0642_1.img docker://quay.io/biocontainers/strelka:2.9.10--h9ee0642_1
-singularity pull phil9s-gel-sig-rutils-1.0.0.img docker://phil9s/gel-sig-rutils:1.0.0
-singularity pull phil9s-cinsignaturequantification-v1.2.0.img docker://phil9s/cinsignaturequantification:v1.2.0
+singularity pull docker.io-phil9s-gel-sig-rutils-1.0.0.img docker://docker.io/phil9s/gel-sig-rutils:1.0.0
+singularity pull docker.io-phil9s-cinsignaturequantification-v1.2.0.img docker://docker.io/phil9s/cinsignaturequantification:v1.2.0
 ```
 
 ### Reference data (`conf/genomes.config`)
@@ -258,6 +260,8 @@ in `-params-file`. In a custom `-c` config, set `process.resourceLimits` directl
 | `--call_snvs` | `true` | run Strelka2 for samples without `snv_vcf` |
 | `--ignore_failed_samples` | `true` | a sample whose task still fails after retries is dropped (reported in the trace) instead of stopping the cohort; cohort-level steps always stop the run |
 | `--battenberg_*` | as `battenberg_wgs.R` v3.0.0 | e.g. `--battenberg_segmentation_gamma 20`, `--battenberg_max_rho 1.02`, `--battenberg_use_beagle true` |
+| `--battenberg_beagle_max_mem` | `15` | upper limit (GB) on each Beagle JVM's heap. Phasing runs one Beagle JVM per task CPU at once, so the task gives each `(memory − 4 GB) / cpus − 1 GB`, up to this limit (7 GB at the default 3 CPUs / 28 GB) |
+| `--battenberg_mem_profile` | `true` | write `<sample>.battenberg.memprofile.tsv`: memory (RSS) of the task's R, Java (Beagle), alleleCounter and other processes every 30 s, with the last Battenberg log line to show the stage |
 | `--battenberg_cleanup` | `false` (`true` in `-profile gel`) | delete Battenberg's intermediates (allele counts, phasing files; up to ~12 GB per sample) from the work directory once the task succeeds, keeping only the declared outputs. `-resume` still works |
 | `--battenberg_keep_fit_inputs` | `true` (`false` in `-profile gel`) | keep and publish `<tumour>_mutantBAF.tab` and `<tumour>_mutantLogR_gcCorrected.tab`, which (with `.BAFsegmented.txt`) are needed to refit a sample with a chosen purity/ploidy without rerunning Battenberg |
 | `--battenberg_scratch` | `false` | run Battenberg in node-local scratch (`true` uses `$TMPDIR`, or give a path); only the declared outputs are copied back. Needs ~30 GB free local disk per running task, and keeps Battenberg's I/O off the shared filesystem |
@@ -286,6 +290,7 @@ battenberg/<cancer>/<sample>/        <tumour>_copynumber.txt (clonal + subclonal
                                      <tumour>_copynumber_extended.txt (solutions A-F)
                                      <tumour>_purity_ploidy.txt, <tumour>_rho_and_psi.txt, *.png, log
                                      <sample>.battenberg.segments_unrounded.tsv
+                                     <sample>.battenberg.memprofile.tsv (with --battenberg_mem_profile)
                                      <tumour>_mutantBAF.tab, _mutantLogR_gcCorrected.tab
                                        (with --battenberg_keep_fit_inputs)
 purity_ploidy/<cancer>/              <sample>.battenberg_purity_ploidy.tsv
